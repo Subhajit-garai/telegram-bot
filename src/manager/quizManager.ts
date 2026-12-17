@@ -1,4 +1,3 @@
-import { TelegramUpdate } from "../types/index.js";
 import {
   exam_question_format_type,
   quiz_info_type,
@@ -34,10 +33,9 @@ class QuizManager {
   reportQuestionError(number?: number) {}
   CheckQuestion(number?: number) {}
 
-  async quiz(chatid: string) {
+  async quiz(chatid: string, quiz_id?: string) {
     let thread_id = null;
-
-    let quiz_id = await this.quizdb.getquizid(); // pick one of quiz from redis cache
+    if (!quiz_id) quiz_id = await this.quizdb.getquizid(); // pick one of quiz from redis cache
 
     if (!quiz_id) {
       logger.error("no quiz data  found");
@@ -45,9 +43,8 @@ class QuizManager {
       return;
     }
 
-    await this.queue.push({
+    await this.queue.addJob("Ttask", "SEND_NOFTIFICATION", {
       id: `${quiz_id}_start_msg1`,
-      type: "SEND_NOFTIFICATION" as any,
       payload: {
         chatId: chatid,
         text: "Are you ready to quiz?",
@@ -55,10 +52,11 @@ class QuizManager {
       },
     });
 
-    await this.queue.push(
+    await this.queue.addJob(
+      "Ttask",
+      "SEND_NOFTIFICATION",
       {
         id: `${quiz_id}_start_msg2`,
-        type: "SEND_NOFTIFICATION" as any,
         payload: {
           chatId: chatid,
           text: "Quiz will start in 3 seconds...",
@@ -205,10 +203,11 @@ class QuizManager {
 
       if (format === "Code" && extra) {
         const formattedCode = await this.codeFormatter((extra as any)[format]);
-        await this.queue.push(
+        await this.queue.addJob(
+          "Ttask",
+          "SEND_HTML_NOFTIFICATION",
           {
             id: `${quiz_id}_q${i}_code`,
-            type: "SEND_HTML_NOFTIFICATION" as any,
             payload: {
               chatId: chatid,
               text: formattedCode,
@@ -221,10 +220,11 @@ class QuizManager {
 
       const pollDelay =
         format === "Code" && extra ? question_time + 200 : question_time;
-      await this.queue.push(
+      await this.queue.addJob(
+        "Ttask",
+        "SEND_POLL",
         {
           id: `${quiz_id}_q${i}_poll`,
-          type: "SEND_POLL" as any,
           payload: {
             poll: {
               number: `${i + 1}`,
@@ -252,10 +252,11 @@ class QuizManager {
 
     let Leaderboard_time =
       3000 + total_questions * nextQuestionTime * 1000 + 2 * quizOpenFor * 1000;
-    await this.queue.push(
+    await this.queue.addJob(
+      "Ttask",
+      "SHOW_LEADERBOARD",
       {
         id: `${quiz_id}_leaderboard_trigger`,
-        type: "SHOW_LEADERBOARD" as any,
         payload: {
           quiz_id,
           chatid: parseInt(chatid),
@@ -308,9 +309,8 @@ class QuizManager {
       }  - Score: ${user.score}( ${accuracy} ) ,A- ${user.attemp} W-${user.wrong} \n`;
     });
 
-    this.queue.push({
+    this.queue.addJob("Ttask", "SEND_NOFTIFICATION", {
       id: `${quiz_id}_leaderboard_msg`,
-      type: "SEND_NOFTIFICATION" as any,
       payload: {
         chatId: chat_id,
         text: leaderboard_text,

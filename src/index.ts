@@ -8,7 +8,8 @@ import { initQueueWorker } from "./queue/queueWorker.js";
 import { TelegramBot } from "./bot.js";
 import { agent } from "./agent/index.js";
 
-const PORT = process.env.PORT || 4444;
+const PORT = process.env.PORT!;
+const HOST = process.env.HOST!;
 const app = express();
 app.use(express.json());
 
@@ -67,9 +68,8 @@ bot.messagehandler.on("/poll", isGroupValid, async (ctx) => {
 });
 
 bot.messagehandler.on("/poll_answer", async (ctx) => {
-  bot.queue.push({
+  bot.queue.addJob("Ttask", "HANDLE_POLL_ANSWER", {
     id: ctx.chatId,
-    type: "HANDLE_POLL_ANSWER",
     payload: ctx.update?.payload || {},
   });
 });
@@ -187,6 +187,6 @@ process.on("unhandledRejection", (reason, promise) => {
 });
 
 // Start server and set webhook
-app.listen(PORT, async () => {
+app.listen(parseInt(PORT), HOST, async () => {
   console.log(`Server running on port ${PORT}`);
 });

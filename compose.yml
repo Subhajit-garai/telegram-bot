@@ -1,17 +1,9 @@
 services:
   exam_worker:
-    image: 'subhajitgarai04/tele_bot'
+    image: "subhajitgarai04/tele_bot"
     ports:
-     - "5000:5000"
+      - "5000:5000"
     env_file:
-     - ./.env
+      - ./bot.env
     environment:
-     - NODE_ENV=production
-
-
-
-    
-
-
-
-    
+      - NODE_ENV=production

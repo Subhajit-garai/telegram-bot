@@ -257,9 +257,8 @@ class UserManager {
               // send them a message to renew their subscription by pushing to queue
               const cbUrl = `${process.env.WEBHOOK_URL}/survertask`;
               const queueManager = QueueManager.getInstance();
-              await queueManager.push({
+              await queueManager.addJob("Ttask", "SEND_NOFTIFICATION", {
                 id: `${userId}_renew_notice`,
-                type: "SEND_NOFTIFICATION",
                 payload: {
                   cburl: cbUrl,
                   chatId: parseInt(userId),
@@ -303,7 +302,10 @@ class UserManager {
         chat_id = parseInt(Object.keys(this.validChatIds)[0]);
       }
 
-      let isUserJoined = await this.telegramAdaptor.getChatMember(user_id, chat_id);
+      let isUserJoined = await this.telegramAdaptor.getChatMember(
+        user_id,
+        chat_id,
+      );
       if (isUserJoined && isUserJoined.status === "kicked") {
         let status = await this.telegramAdaptor.UnbanUser(user_id, chat_id);
 

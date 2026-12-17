@@ -140,7 +140,13 @@ export function initQueueWorker(
               }
             }
             break;
-
+          case "RUN_NEW_QUIZ":
+            {
+              const { quiz_id, chat_id, thread_id } = job.data.payload;
+              logger.info(`[Queue] Running new quiz for ${quiz_id}`);
+              await quiz.quiz(chat_id, quiz_id);
+            }
+            break;
           default:
             logger.info(`[Queue] Unhandled job type: ${job.name}`);
             break;

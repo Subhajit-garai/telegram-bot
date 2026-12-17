@@ -1,7 +1,7 @@
 import { Redis } from "ioredis";
 import { logger } from "../utils/logger.js";
 import { Queue, JobsOptions } from "bullmq";
-import { Task } from "@/types/taskTypes.js";
+// import { Task } from "@/types/taskTypes.js";
 
 export class QueueManager<Q extends string = string> {
   private static instance: QueueManager<any>;
@@ -129,14 +129,6 @@ export class QueueManager<Q extends string = string> {
       );
       throw err;
     }
-  }
-
-  /**
-   * Legacy method maintained for backward compatibility
-   * Pushes to the default "task" queue
-   */
-  async push(data: Task, options?: JobsOptions) {
-    return this.addJob("Ttask" as Q, data.type, data, options);
   }
 
   /**

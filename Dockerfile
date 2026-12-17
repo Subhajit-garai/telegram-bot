@@ -7,7 +7,7 @@ WORKDIR /usr/src/app
 COPY package.json package-lock.json ./
 
 # Install all dependencies (including devDependencies for building)
-RUN npm ci
+RUN npm i
 
 # Copy the rest of the application source code
 COPY . .
@@ -27,11 +27,10 @@ ENV NODE_ENV=production
 COPY package.json package-lock.json ./
 
 # Install only production dependencies to keep the image slim
-RUN npm ci --omit=dev
+RUN npm i --omit=dev
 
 # Copy the compiled code from the builder stage
-# We only copy 'dist/src' as 'seeds', 'tsconfig.tsbuildinfo', and 'drizzle.config.js' are not needed in production.
-COPY --from=builder /usr/src/app/dist/src ./dist/src
+COPY --from=builder /usr/src/app/dist ./dist
 
 # Start the application
 # We use node directly for better signal handling (SIGTERM, etc.)

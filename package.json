@@ -16,7 +16,7 @@
   "description": "",
   "dependencies": {
     "@subhajit60/aiagent": "^1.0.1",
-    "@subhajit60/bot": "^1.0.4",
+    "@subhajit60/bot": "^1.0.5",
     "@types/pg": "^8.20.0",
     "axios": "^1.8.4",
     "bullmq": "^5.76.2",
