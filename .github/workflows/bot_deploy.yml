@@ -81,9 +81,8 @@ jobs:
 
             sudo docker run -d \
             --name exambot \
-            --restart unless-stopped \
-            --env-file /home/ubuntu/deploy/bot.env \
-            --network "${{ secrets.DOCKER_NETWORK || 'traefik' }}" \
+            --env-file /home/${{ secrets.USER }}/deploy/.exambot.env \
+            --network ${{ secrets.DOCKER_NETWORK}} \
             --network-alias bot \
             --label "traefik.enable=true" \
             --label "traefik.docker.network=${{ secrets.DOCKER_NETWORK || 'traefik' }}" \
