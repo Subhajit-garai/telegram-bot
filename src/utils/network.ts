@@ -1,9 +1,10 @@
-import axios from "axios";
+import axios, { AxiosInstance } from "axios";
 import { logger } from "./logger.js";
 
 export class Network {
   private static instance: Network | null = null;
   private be_url: string = process.env.BE_URL || "";
+  private http: AxiosInstance = axios.create({ timeout: 10000 });
 
   private constructor() {}
 
@@ -25,7 +26,7 @@ export class Network {
     isOnlyMessage: boolean = false,
   ) {
     try {
-      let responce = await axios.post(url, data);
+      let responce = await this.http.post(url, data);
       if (responce.data.success) {
         return isOnlyData
           ? responce.data?.data
@@ -45,7 +46,7 @@ export class Network {
     isOnlyMessage: boolean = false,
   ): Promise<any> {
     try {
-      let responce = await axios.get(url);
+      let responce = await this.http.get(url);
 
       if (responce.data.success) {
         return isOnlyData

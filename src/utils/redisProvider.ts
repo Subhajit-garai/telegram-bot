@@ -6,6 +6,9 @@ import { exam_question_format_type, quiz_status } from "@/types/quizTypes.js";
 export class redisClient {
   private static instance: redisClient;
   private Client: Redis;
+  private heartbeatInterval: NodeJS.Timeout | null = null;
+  private isDisconnected = false;
+
   public static getInstance() {
     if (!this.instance) {
       this.instance = new redisClient();
@@ -18,11 +21,63 @@ export class redisClient {
   }
 
   private constructor() {
-    this.Client = new Redis(process.env.REDIS_URL!);
-    this.Client.on("error", (err) => console.log("Redis Client Error", err));
+    this.Client = new Redis(process.env.REDIS_URL!, {
+      maxRetriesPerRequest: null,
+      enableReadyCheck: true,
+      keepAlive: 15000,
+      connectTimeout: 10000,
+      retryStrategy(times) {
+        logger.info(`[Cache] Redis reconnect attempt ${times}`);
+        return Math.min(times * 1000, 5000);
+      },
+      reconnectOnError(err) {
+        const recoverable = ["READONLY", "ECONNRESET", "ETIMEDOUT", "EPIPE"];
+        if (recoverable.some((code) => err.message.includes(code))) {
+          logger.error("[Cache] Redis recoverable error:", err.message);
+          return true;
+        }
+        return false;
+      },
+    });
+    this.Client.on("ready", () =>
+      logger.success("[Cache] Redis connected and ready"),
+    );
+    this.Client.on("close", () => {
+      if (!this.isDisconnected) {
+        logger.info("[Cache] Redis connection closed");
+      }
+    });
+    this.Client.on("error", (err) =>
+      logger.error("[Cache] Redis Client Error", err.message),
+    );
+    this.startHeartbeat();
+  }
+
+  private startHeartbeat() {
+    if (this.heartbeatInterval) clearInterval(this.heartbeatInterval);
+
+    this.heartbeatInterval = setInterval(async () => {
+      if (this.isDisconnected) return;
+      if (this.Client.status === "ready") {
+        try {
+          await this.Client.ping();
+        } catch (err: any) {
+          logger.error("[Cache] Redis heartbeat ping failed:", err?.message || err);
+        }
+      }
+    }, 25000);
+
+    if (this.heartbeatInterval.unref) {
+      this.heartbeatInterval.unref();
+    }
   }
 
   async disconnect() {
+    this.isDisconnected = true;
+    if (this.heartbeatInterval) {
+      clearInterval(this.heartbeatInterval);
+      this.heartbeatInterval = null;
+    }
     await this.Client.quit();
   }
 }

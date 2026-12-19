@@ -276,47 +276,61 @@ class QuizManager {
     console.log(`[Quiz] Registered poll info for pollId: ${pollId}`);
   }
 
-  showleaderBoard(
+  cleanupQuiz(quiz_id: string) {
+    this.userAnswers.delete(quiz_id);
+    for (const [pollId, info] of this.quizInfo.entries()) {
+      if (info.quiz_id === quiz_id) {
+        this.quizInfo.delete(pollId);
+      }
+    }
+  }
+
+  async showleaderBoard(
     quiz_id: string,
     chat_id: number,
     thread_id: number | undefined = undefined,
   ) {
-    let all_user_data = this.userAnswers.get(quiz_id);
-    logger.success("quiz id is (in showleaderboard) --->", quiz_id);
+    try {
+      let all_user_data = this.userAnswers.get(quiz_id);
+      logger.success("quiz id is (in showleaderboard) --->", quiz_id);
 
-    if (!all_user_data) {
-      logger.error(
-        "No quiz data found for quiz ID (in showleaderboard):",
-        quiz_id,
-      );
-      return;
-    }
-
-    logger.info("user data", all_user_data);
-
-    let sorted_users = Object.values(all_user_data).sort(
-      (a, b) => b.score - a.score,
-    );
-    let leaderboard_text = "🏆 Quiz Leaderboard 🏆\n\n";
-    sorted_users.forEach((user, index) => {
-      let accuracy = "";
-      if (user.attemp + user.wrong > 0) {
-        accuracy =
-          ((user.score / (user.score + user.wrong)) * 100).toFixed(2) + "%";
+      if (!all_user_data) {
+        logger.error(
+          "No quiz data found for quiz ID (in showleaderboard):",
+          quiz_id,
+        );
+        return;
       }
-      leaderboard_text += `${index + 1}. ${
-        user.name ? user.name : user.username
-      }  - Score: ${user.score}( ${accuracy} ) ,A- ${user.attemp} W-${user.wrong} \n`;
-    });
 
-    this.queue.addJob("Ttask", "SEND_NOFTIFICATION", {
-      id: `${quiz_id}_leaderboard_msg`,
-      payload: {
-        chatId: chat_id,
-        text: leaderboard_text,
-        thread_id,
-      },
-    });
+      logger.info("user data", all_user_data);
+
+      let sorted_users = Object.values(all_user_data).sort(
+        (a, b) => b.score - a.score,
+      );
+      let leaderboard_text = "🏆 Quiz Leaderboard 🏆\n\n";
+      sorted_users.forEach((user, index) => {
+        let accuracy = "";
+        if (user.attemp + user.wrong > 0) {
+          accuracy =
+            ((user.score / (user.score + user.wrong)) * 100).toFixed(2) + "%";
+        }
+        leaderboard_text += `${index + 1}. ${
+          user.name ? user.name : user.username
+        }  - Score: ${user.score}( ${accuracy} ) ,A- ${user.attemp} W-${user.wrong} \n`;
+      });
+
+      await this.queue.addJob("Ttask", "SEND_NOFTIFICATION", {
+        id: `${quiz_id}_leaderboard_msg`,
+        payload: {
+          chatId: chat_id,
+          text: leaderboard_text,
+          thread_id,
+        },
+      });
+    } finally {
+      // Prevent unbounded Map growth across quizzes
+      this.cleanupQuiz(quiz_id);
+    }
   }
 }
 

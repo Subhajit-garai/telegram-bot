@@ -9,7 +9,8 @@ export function initQueueWorker(
   quiz: QuizManager,
 ) {
   const queueManager = QueueManager.getInstance();
-  const connection = queueManager.getclient();
+  // BullMQ Workers use blocking Redis commands and must not share a connection with Queue.
+  const connection = queueManager.createRedisConnection("Worker");
 
   const worker = new Worker(
     "Ttask",
@@ -106,7 +107,7 @@ export function initQueueWorker(
               let { poll_id, options, userid, name, username } =
                 job.data.payload;
 
-              quiz.handle_poll_answer({
+              await quiz.handle_poll_answer({
                 poll_id: poll_id,
                 option_ids: options,
                 user_id: userid,
@@ -167,6 +168,10 @@ export function initQueueWorker(
     logger.error(`[Queue] Job ${job?.id} failed with error:`, err);
   });
 
-  logger.info("[Queue] Queue Worker initialized on 'task' queue");
-  return worker;
+  worker.on("error", (err) => {
+    logger.error("[Queue] Worker error:", err);
+  });
+
+  logger.info("[Queue] Queue Worker initialized on 'Ttask' queue");
+  return { worker, connection };
 }

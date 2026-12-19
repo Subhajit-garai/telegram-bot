@@ -1,15 +1,15 @@
 import express from "express";
 import "dotenv/config";
-import { isAdmin, isGroupValid } from "./middlewere/userAuth.js";
 import { logger } from "./utils/logger.js";
-import { Context, NormalizedContext } from "@subhajit60/bot";
 import { TelegramAdaptor } from "./adapter/telegram.js";
 import { initQueueWorker } from "./queue/queueWorker.js";
 import { TelegramBot } from "./bot.js";
-import { agent } from "./agent/index.js";
+import { redisClient } from "./utils/redisProvider.js";
+import { pool } from "./db/index.js";
+import { registerRoutes } from "./routes.js";
 
-const PORT = process.env.PORT!;
-const HOST = process.env.HOST!;
+const PORT = parseInt(process.env.PORT || "5000", 10);
+const HOST = process.env.HOST || "0.0.0.0";
 const app = express();
 app.use(express.json());
 
@@ -17,176 +17,65 @@ const telegramAdaptor = new TelegramAdaptor();
 const bot = new TelegramBot(telegramAdaptor);
 
 // Initialize the queue worker to process jobs from Redis
-initQueueWorker(telegramAdaptor, bot.quizmanager);
+const { worker, connection: workerRedis } = initQueueWorker(
+  telegramAdaptor,
+  bot.quizmanager,
+);
 
-// use bot lib
+// Register bot commands and HTTP routes
+registerRoutes(app, { bot, telegramAdaptor, worker });
 
-bot.messagehandler.on("/start", async (ctx) => {
-  ctx.reply(
-    `Welcome to the exambuddys !! \n
-     Type /sendMyId to get your telegram id.
-     Type /help to get more info.
-     Type /quiz to start a quiz.
-     Type /schdule to get schdule of quiz.
+let server: ReturnType<typeof app.listen> | undefined;
+let isShuttingDown = false;
 
-     ** Error Reporting **
-     Type !Error to report any error.
-     Type !Error 20 to report error with question number (20).
-     `,
-  );
-});
-bot.messagehandler.on("/sendchatid", isAdmin, async (ctx) => {
-  ctx.reply(`chat id is : ->${ctx.update.chatId}`);
-});
-bot.messagehandler.on("/sendthreadid", isAdmin, async (ctx) => {
-  let thread_id = ctx.update.raw?.message_thread_id;
-  ctx.reply(`thread id is : ->${thread_id}`);
-});
+async function shutdown(exitCode: number = 0) {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+  logger.info(`Shutting down gracefully (code ${exitCode})...`);
 
-bot.messagehandler.on("/question", async (ctx) => {
-  let res = ctx;
-  // let res = await agent.run("who is pm of india?");
+  try {
+    await Promise.race([
+      Promise.allSettled([
+        new Promise<void>((resolve) =>
+          server ? server.close(() => resolve()) : resolve(),
+        ),
+        worker.close(),
+        workerRedis.quit(),
+        bot.queue.disconnect(),
+        redisClient.getInstance().disconnect(),
+        pool.end(),
+        bot.stop(),
+      ]),
+      new Promise((resolve) => setTimeout(resolve, 5000)),
+    ]);
+  } catch (err) {
+    logger.error("Error during shutdown:", err);
+  } finally {
+    process.exit(exitCode);
+  }
+}
 
-  logger.success(res);
-  ctx.reply(res.text);
-});
-// bot.setPollHandler(quiz.handle_poll_answer);
+process.on("SIGTERM", () => shutdown(0));
+process.on("SIGINT", () => shutdown(0));
 
-bot.messagehandler.on("!question", async (ctx) => {});
-bot.messagehandler.on("question", async (ctx) => {});
-
-bot.messagehandler.on("/sendMyId", async (ctx) => {
-  ctx.reply(`your id is : ->${ctx.update.userId}`);
-});
-
-bot.messagehandler.on("/quiz", isGroupValid, async (ctx) => {
-  logger.success("starting new quiz ...");
-  await bot.quizmanager.quiz(ctx.chatId);
-});
-bot.messagehandler.on("/poll", isGroupValid, async (ctx) => {
-  logger.success("poll reciver  ...");
+process.on("uncaughtException", (err) => {
+  console.error("Uncaught Exception:", err);
+  // Exit so Docker can restart a clean process instead of leaving a broken state
+  shutdown(1);
 });
 
-bot.messagehandler.on("/poll_answer", async (ctx) => {
-  bot.queue.addJob("Ttask", "HANDLE_POLL_ANSWER", {
-    id: ctx.chatId,
-    payload: ctx.update?.payload || {},
-  });
+process.on("unhandledRejection", (reason) => {
+  console.error("Unhandled Rejection:", reason);
 });
 
 bot
   .start()
   .then(() => {
-    app.post("/webhook", async (req, res) => {
-      res.sendStatus(200);
-      // console.log(req.body);
-      let ctx: NormalizedContext | undefined;
-
-      let update = req.body;
-
-      if (update?.poll_answer) {
-        logger.success(
-          "Poll answer received for user :---->",
-          update.poll_answer?.user?.first_name +
-            "(" +
-            update.poll_answer?.user?.id +
-            ")",
-        );
-
-        ctx = {
-          platform: telegramAdaptor.getPlatformName(),
-          userId: update.poll_answer.user.id,
-          chatId: update.poll_answer.user.id,
-          role: update?.message?.role || "User",
-          command: "/poll_answer",
-          args: [],
-          text: "no text",
-          type: "command",
-          payload: {
-            poll_id: update.poll_answer?.poll_id,
-            options: update.poll_answer.option_ids,
-            userid: update.poll_answer.user.id,
-            name: update.poll_answer.user.first_name,
-            username: update.poll_answer.user.username,
-          },
-          raw: update.poll_answer,
-        };
-      } else if (update?.new_chat_members) {
-        const { command, args, messageType } =
-          bot.messagehandler.messageExtractor(update?.message?.text);
-
-        ctx = {
-          platform: telegramAdaptor.getPlatformName(),
-          userId: update.message.from.id,
-          chatId: update.message.chat.id,
-          role: update.message.role || "User",
-          command: command,
-          args: args,
-          text: update?.message?.text,
-          type: "new_member",
-          raw: update.message,
-        };
-      } else if (update.message) {
-        // const session = this.Conversation.userSessions.get(userId)!; // getting session info
-        const { command, args, messageType } =
-          bot.messagehandler.messageExtractor(update?.message?.text);
-        ctx = {
-          platform: telegramAdaptor.getPlatformName(),
-          userId: update.message.from.id,
-          chatId: update.message.chat.id,
-          role: update.message.role || "User",
-          command: command,
-          args: args,
-          text: update?.message?.text,
-          type: messageType,
-          raw: update.message,
-        };
-      } else if (update.poll) {
-        // logger.info("recived poll data");
-        ctx = {
-          platform: telegramAdaptor.getPlatformName(),
-          userId: update?.message?.from?.id,
-          chatId: update?.message?.chat?.id,
-          role: update?.message?.role || "User",
-          command: "/poll",
-          args: [],
-          text: "no tex",
-          type: "command",
-          raw: update?.message,
-        };
-      }
-      // else if (update?.chat_join_request) {
-      //   // AproveUserTojoin(update);
-      // }
-
-      if (!ctx) {
-        logger.info(
-          "[Webhook] Received unhandled Telegram update type:",
-          Object.keys(update),
-        );
-
-        logger.info("full info of new / unhandled update", update);
-        return;
-      }
-      let context = new Context(ctx, telegramAdaptor);
-
-      await bot.messagehandler.handleEvent(context);
+    server = app.listen(PORT, HOST, () => {
+      console.log(`Server running on ${HOST}:${PORT}`);
     });
   })
   .catch((reason) => {
-    console.log(reason);
+    console.error("Failed to start bot:", reason);
+    process.exit(1);
   });
-// Handle incoming Telegram updates
-
-process.on("uncaughtException", (err) => {
-  console.error("Unhandled Exception:", err);
-});
-
-process.on("unhandledRejection", (reason, promise) => {
-  console.error("Unhandled Rejection:", reason);
-});
-
-// Start server and set webhook
-app.listen(parseInt(PORT), HOST, async () => {
-  console.log(`Server running on port ${PORT}`);
-});

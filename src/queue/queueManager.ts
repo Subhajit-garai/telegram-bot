@@ -8,6 +8,8 @@ export class QueueManager<Q extends string = string> {
   private redisClient: InstanceType<typeof Redis>;
   private queues: Map<string, Queue> = new Map();
   private allowedQueues: Q[] = [];
+  private heartbeatInterval: NodeJS.Timeout | null = null;
+  private isDisconnected = false;
 
   public static getInstance<T extends string = string>(
     allowedQueues?: T[],
@@ -26,31 +28,71 @@ export class QueueManager<Q extends string = string> {
 
   private constructor(allowedQueues: Q[]) {
     this.allowedQueues = allowedQueues;
-    this.redisClient = new Redis(process.env.REDIS_URL!, {
+    this.redisClient = this.createRedisConnection("Queue");
+    this.startHeartbeat();
+  }
+
+  /**
+   * Create a dedicated ioredis connection with BullMQ-safe retry and keepalive options.
+   */
+  public createRedisConnection(label: string = "BullMQ"): InstanceType<typeof Redis> {
+    const client = new Redis(process.env.REDIS_URL!, {
       maxRetriesPerRequest: null,
+      enableReadyCheck: false,
+      keepAlive: 15000,
+      connectTimeout: 10000,
 
       retryStrategy(times) {
-        console.log(`Redis reconnect attempt ${times}`);
-
-        // exponential backoff (max 5 sec)
+        logger.info(`[${label}] Redis reconnect attempt ${times}`);
         return Math.min(times * 1000, 5000);
       },
 
       reconnectOnError(err) {
-        console.error("Redis Error:", err.message);
-
-        // reconnect on every error
-        return true;
+        const recoverable = ["READONLY", "ECONNRESET", "ETIMEDOUT", "EPIPE"];
+        if (recoverable.some((code) => err.message.includes(code))) {
+          logger.error(`[${label}] Redis recoverable error:`, err.message);
+          return true;
+        }
+        return false;
       },
-
-      enableReadyCheck: true,
 
       lazyConnect: false,
     });
 
-    this.redisClient.on("error", (err: Error) =>
-      logger.error("[Queue] Redis Client Error", err),
+    client.on("ready", () => {
+      logger.success(`[${label}] Redis connected and ready`);
+    });
+
+    client.on("close", () => {
+      if (!this.isDisconnected) {
+        logger.info(`[${label}] Redis connection closed`);
+      }
+    });
+
+    client.on("error", (err: Error) =>
+      logger.error(`[${label}] Redis Client Error`, err.message),
     );
+
+    return client;
+  }
+
+  private startHeartbeat() {
+    if (this.heartbeatInterval) clearInterval(this.heartbeatInterval);
+
+    this.heartbeatInterval = setInterval(async () => {
+      if (this.isDisconnected) return;
+      if (this.redisClient.status === "ready") {
+        try {
+          await this.redisClient.ping();
+        } catch (err: any) {
+          logger.error("[Queue] Redis heartbeat ping failed:", err?.message || err);
+        }
+      }
+    }, 25000);
+
+    if (this.heartbeatInterval.unref) {
+      this.heartbeatInterval.unref();
+    }
   }
 
   /**
@@ -135,6 +177,11 @@ export class QueueManager<Q extends string = string> {
    * Graceful disconnect
    */
   async disconnect() {
+    this.isDisconnected = true;
+    if (this.heartbeatInterval) {
+      clearInterval(this.heartbeatInterval);
+      this.heartbeatInterval = null;
+    }
     for (const queue of this.queues.values()) {
       await queue.close();
     }
