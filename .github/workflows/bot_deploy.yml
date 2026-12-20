@@ -81,7 +81,7 @@ jobs:
 
             sudo docker run -d \
             --name exambot \
-            --env-file /home/${{ secrets.USER }}/deploy/.exambot.env \
+            --env-file /home/${{ secrets.USER }}/deploy/env/bot.env \
             --network ${{ secrets.DOCKER_NETWORK}} \
             --network-alias bot \
             --label "traefik.enable=true" \
@@ -90,7 +90,7 @@ jobs:
             --label "traefik.http.routers.exambot.entrypoints=websecure" \
             --label "traefik.http.routers.exambot.tls=true" \
             --label "traefik.http.routers.exambot.tls.certresolver=letsencrypt" \
-            --label "traefik.http.services.exambot.loadbalancer.server.port=${{ secrets.BOT_PORT || '4444' }}" \
+            --label "traefik.http.services.exambot.loadbalancer.server.port=${{ secrets.BOT_PORT || '5000' }}" \
             $IMAGE
 
             sudo docker system prune -f
