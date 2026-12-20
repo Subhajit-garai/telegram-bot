@@ -77,15 +77,15 @@ jobs:
             sudo docker stop exambot || true
             sudo docker rm exambot || true
 
-            sudo docker network inspect "${{ secrets.DOCKER_NETWORK || 'traefik' }}" >/dev/null 2>&1 || sudo docker network create "${{ secrets.DOCKER_NETWORK || 'traefik' }}"
+            sudo docker network inspect "${{ secrets.DOCKER_NETWORK || 's_network' }}" >/dev/null 2>&1 || sudo docker network create "${{ secrets.DOCKER_NETWORK || 's_network' }}"
 
             sudo docker run -d \
             --name exambot \
             --env-file /home/${{ secrets.USER }}/deploy/env/bot.env \
-            --network ${{ secrets.DOCKER_NETWORK}} \
+            --network "${{ secrets.DOCKER_NETWORK || 's_network' }}" \
             --network-alias bot \
             --label "traefik.enable=true" \
-            --label "traefik.docker.network=${{ secrets.DOCKER_NETWORK || 'traefik' }}" \
+            --label "traefik.docker.network=${{ secrets.DOCKER_NETWORK || 's_network' }}" \
             --label "traefik.http.routers.exambot.rule=Host(\`${{ secrets.BOT_DOMAIN || 'bot.exambuddys.aarvanta.in' }}\`)" \
             --label "traefik.http.routers.exambot.entrypoints=websecure" \
             --label "traefik.http.routers.exambot.tls=true" \
